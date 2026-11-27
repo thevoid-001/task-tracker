@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Task Tracker</title>
+  <style>
+    body { font-family: sans-serif; max-width: 480px; margin: 40px auto; }
+    li { display: flex; justify-content: space-between; padding: 6px 0; }
+    small { color: gray; }
+  </style>
+</head>
+<body>
+  <h1>Task Tracker</h1>
+  <form id="form">
+    <input id="title" placeholder="New task" required>
+    <button>Add</button>
+  </form>
+  <ul id="list"></ul>
+  <small id="source"></small>
+
+  <script>
+    const list = document.getElementById("list");
+
+    async function load() {
+      const res = await fetch("/api/tasks");
+      const data = await res.json();
+      list.innerHTML = "";
+      data.tasks.forEach(t => {
+        const li = document.createElement("li");
+        const span = document.createElement("span");
+        span.textContent = t.title;
+        const btn = document.createElement("button");
+        btn.textContent = "x";
+        btn.onclick = async () => {
+          await fetch("/api/tasks/" + t.id, { method: "DELETE" });
+          load();
+        };
+        li.append(span, btn);
+        list.appendChild(li);
+      });
+      document.getElementById("source").textContent = "served from: " + data.source;
+    }
+
+    document.getElementById("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("title");
+      await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: input.value })
+      });
+      input.value = "";
+      load();
+    };
+
+    load();
+  </script>
+</body>
+</html>
