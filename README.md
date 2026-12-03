@@ -1,85 +1,135 @@
 # Task Tracker
 
-A simple task tracking app with a Python backend API and a static frontend served by Nginx. Designed to run locally for development and to be deployed on Kubernetes.
+A multi-service task tracking app used as a DevOps learning project: containerized with Docker, orchestrated with Docker Compose, and (next) deployed on Kubernetes.
+
+## Architecture
+
+```
+Browser ──► Frontend (Nginx :8080) ──/api──► Backend (Flask :5000) ──► PostgreSQL (tasks)
+                                                      └──────────────► Redis (30s task cache)
+```
+
+| Service  | Tech                          | Role                                   |
+|----------|-------------------------------|----------------------------------------|
+| frontend | Nginx (unprivileged) + HTML/JS | Serves the UI, proxies `/api` to backend |
+| backend  | Python 3.12, Flask, Gunicorn   | REST API                               |
+| db       | PostgreSQL 16                  | Persistent storage                     |
+| redis    | Redis 7                        | Caches the task list                   |
+
+In Compose, the frontend and backend share `frontend-net`; the backend, database, and Redis share `backend-net`. The frontend cannot reach the database directly, and only the frontend publishes a port to the host.
 
 ## Project Structure
 
 ```
 task-tracker/
 ├── backend/
-│   ├── app.py              # API server
-│   └── requirements.txt    # Python dependencies
+│   ├── app.py               # Flask API
+│   ├── requirements.txt     # Python dependencies
+│   ├── Dockerfile           # Multi-stage, non-root image
+│   └── .dockerignore
 ├── frontend/
-│   ├── index.html          # Single-page UI
-│   └── nginx.conf          # Nginx config (static files + API proxy)
-├── k8s/                    # Kubernetes manifests (coming soon)
+│   ├── index.html           # Single-page UI
+│   ├── nginx.conf           # Static files + /api proxy
+│   ├── Dockerfile           # nginx-unprivileged image
+│   └── .dockerignore
+├── k8s/                     # Kubernetes manifests (coming soon)
+├── docker-compose.yml       # Runs all 4 services
+├── .env.example             # Template for environment variables
 └── README.md
 ```
 
 ## Prerequisites
 
-- Python 3.10+
-- Nginx (or Docker) for serving the frontend
-- `kubectl` and a cluster (e.g. minikube, kind) for the Kubernetes deployment
+- Docker and Docker Compose v2
+- Git
+- `kubectl` and a local cluster (minikube or kind) for the Kubernetes phase
 
-## Getting Started
-
-### Backend
+## Quick Start (Docker Compose)
 
 ```bash
+git clone https://github.com/<your-username>/task-tracker.git
+cd task-tracker
+
+cp .env.example .env        # then edit .env and set a real password
+docker compose up -d --build
+docker compose ps           # wait until all services are "healthy"
+```
+
+Open http://localhost:8080.
+
+Useful commands:
+
+```bash
+docker compose logs -f backend    # follow backend logs
+docker compose down               # stop and remove containers (data is kept)
+docker compose down -v            # also delete the database volume
+```
+
+## Local Development (without Compose)
+
+Run only the dependencies in Docker and the backend directly:
+
+```bash
+docker run -d --name dev-pg -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=tasks -p 5432:5432 postgres:16-alpine
+docker run -d --name dev-redis -p 6379:6379 redis:7-alpine
+
 cd backend
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+python3 -m venv venv
+source venv/bin/activate
 pip install -r requirements.txt
-python app.py
+python app.py               # http://localhost:5000
 ```
 
-The API starts on `http://localhost:5000` by default (adjust if `app.py` uses a different port).
+Clean up with `docker rm -f dev-pg dev-redis`.
 
-### Frontend
-
-For quick local development, serve the static files with any web server:
-
-```bash
-cd frontend
-python -m http.server 8080
-```
-
-Then open `http://localhost:8080`.
-
-To run with the provided Nginx config instead:
-
-```bash
-nginx -c "$(pwd)/frontend/nginx.conf"
-```
-
-`nginx.conf` serves `index.html` and proxies API requests to the backend.
+> The frontend relies on Nginx to proxy `/api` to the backend, so use the Compose setup to run the full UI.
 
 ## API
 
-| Method | Endpoint          | Description        |
-|--------|-------------------|--------------------|
-| GET    | `/api/tasks`      | List all tasks     |
-| POST   | `/api/tasks`      | Create a task      |
-| PUT    | `/api/tasks/<id>` | Update a task      |
-| DELETE | `/api/tasks/<id>` | Delete a task      |
-
-> Update this table to match the routes defined in `backend/app.py`.
+| Method | Endpoint             | Description                                  |
+|--------|----------------------|----------------------------------------------|
+| GET    | `/api/tasks`         | List all tasks (reports `cache` or `database` as source) |
+| POST   | `/api/tasks`         | Create a task (`{"title": "..."}`)           |
+| DELETE | `/api/tasks/<id>`    | Delete a task                                |
+| GET    | `/api/health`        | Liveness check (process is up)               |
+| GET    | `/api/ready`         | Readiness check (database and Redis reachable) |
 
 ## Configuration
 
-| Variable | Default | Description              |
-|----------|---------|--------------------------|
-| `PORT`   | `5000`  | Port the backend listens on |
+The backend is configured entirely through environment variables:
+
+| Variable        | Default     | Description            |
+|-----------------|-------------|------------------------|
+| `DB_HOST`       | `localhost` | PostgreSQL host        |
+| `DB_PORT`       | `5432`      | PostgreSQL port        |
+| `DB_NAME`       | `tasks`     | Database name          |
+| `DB_USER`       | `postgres`  | Database user          |
+| `DB_PASSWORD`   | `postgres`  | Database password      |
+| `REDIS_HOST`    | `localhost` | Redis host             |
+| `REDIS_PORT`    | `6379`      | Redis port             |
+
+For Compose, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.env` (see `.env.example`).
+
+## Container Images
+
+```bash
+docker build -t task-backend:0.1.0 ./backend
+docker build -t task-frontend:0.1.0 ./frontend
+```
+
+Both images run as a non-root user and use pinned base image versions.
 
 ## Kubernetes Deployment
 
 The `k8s/` directory is empty for now. Planned manifests:
 
-- `backend-deployment.yaml` and `backend-service.yaml`
+- `namespace.yaml`
+- `configmap.yaml` and `secret.yaml`
+- `postgres-statefulset.yaml` (with PersistentVolumeClaim) and `postgres-service.yaml`
+- `redis-deployment.yaml` and `redis-service.yaml`
+- `backend-deployment.yaml` and `backend-service.yaml` (with probes and resource limits)
 - `frontend-deployment.yaml` and `frontend-service.yaml`
 - `ingress.yaml`
-- `configmap.yaml` (Nginx config)
 
 Once added, deploy with:
 
@@ -89,9 +139,12 @@ kubectl apply -f k8s/
 
 ## Roadmap
 
-- [ ] Dockerfiles for backend and frontend
+- [x] Backend and frontend application code
+- [x] Dockerfiles (multi-stage, non-root)
+- [x] Docker Compose with health checks, networks, and a persistent volume
+- [x] Push images to a registry
 - [ ] Kubernetes manifests
-- [ ] Persistent storage for tasks
-- [ ] Tests and CI
-
-
+- [ ] Ingress
+- [ ] CI pipeline (GitHub Actions) to build and push images
+- [ ] Helm or Kustomize packaging
+- [ ] Monitoring (Prometheus + Grafana)
