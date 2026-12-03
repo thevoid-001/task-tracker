@@ -113,8 +113,8 @@ For Compose, set `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` in `.en
 ## Container Images
 
 ```bash
-docker build -t task-backend:0.1.0 ./backend
-docker build -t task-frontend:0.1.0 ./frontend
+docker build -t task-backend:0.1.0 ./Backend
+docker build -t task-frontend:0.1.0 ./Frontend
 ```
 
 Both images run as a non-root user and use pinned base image versions.
