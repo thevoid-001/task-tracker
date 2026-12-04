@@ -142,7 +142,7 @@ kubectl apply -f k8s/
 - [x] Backend and frontend application code
 - [x] Dockerfiles (multi-stage, non-root)
 - [x] Docker Compose with health checks, networks, and a persistent volume
-- [ ] Push images to a registry
+- [x] Push images to a registry
 - [ ] Kubernetes manifests
 - [ ] Ingress
 - [ ] CI pipeline (GitHub Actions) to build and push images
